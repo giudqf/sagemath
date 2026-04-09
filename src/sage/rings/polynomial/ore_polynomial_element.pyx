@@ -359,8 +359,7 @@ cdef class OrePolynomial(AlgebraElement):
         """
         if self:
             return self[0]
-        else:
-            return self.base_ring().zero()
+        return self.base_ring().zero()
 
     def leading_coefficient(self):
         r"""
@@ -413,8 +412,7 @@ cdef class OrePolynomial(AlgebraElement):
         if self._parent.base_ring().is_integral_domain():
             if self.degree() == 0 and self[0].is_unit():
                 return True
-            else:
-                return False
+            return False
         else:
             raise NotImplementedError("is_unit is not implemented for Ore polynomial rings "
                                       "over base rings which are not integral domains")
@@ -1783,8 +1781,7 @@ cdef class OrePolynomial(AlgebraElement):
         if n < 0:
             if n > self.degree():
                 return self._parent([])
-            else:
-                return self._parent(self.list()[-n:], check=False)
+            return self._parent(self.list()[-n:], check=False)
 
     def __lshift__(self, k):
         r"""
@@ -2844,8 +2841,7 @@ cdef class OrePolynomial_generic_dense(OrePolynomial):
         """
         if sparse:
             return [c for c in self._coeffs if not c.is_zero()]
-        else:
-            return self._coeffs
+        return self._coeffs
 
     def hilbert_shift(self, s, var=None):
         r"""

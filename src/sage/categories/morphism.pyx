@@ -166,8 +166,7 @@ cdef class Morphism(Map):
         d = self._repr_defn()
         if d == "":
             return self._repr_()
-        else:
-            return ", ".join(d.split("\n"))
+        return ", ".join(d.split("\n"))
 
     def category(self):
         """
@@ -499,8 +498,7 @@ cdef class IdentityMorphism(Morphism):
                             f"right (={right}) codomain")
         if isinstance(left, IdentityMorphism):
             return right
-        else:
-            return left
+        return left
 
     cpdef _pow_int(self, n):
         return self
@@ -732,10 +730,9 @@ cdef class SetMorphism(Morphism):
         """
         if op == Py_EQ or op == Py_LE or op == Py_GE:
             return isinstance(right, Element) and self._eq_c_impl(right)
-        elif op == Py_NE:
+        if op == Py_NE:
             return not (isinstance(right, Element) and self._eq_c_impl(right))
-        else:
-            return False
+        return False
 
 
 cdef class SetIsomorphism(SetMorphism):

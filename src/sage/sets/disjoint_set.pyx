@@ -149,10 +149,9 @@ cpdef DisjointSet(arg):
         if arg < 0:
             raise ValueError('arg must be a nonnegative integer (%s given)' % arg)
         return DisjointSet_of_integers(arg)
-    elif isinstance(arg, SetPartition):
+    if isinstance(arg, SetPartition):
         return DisjointSet(arg.base_set())
-    else:
-        return DisjointSet_of_hashables(arg)
+    return DisjointSet_of_hashables(arg)
 
 cdef class DisjointSet_class(SageObject):
     r"""

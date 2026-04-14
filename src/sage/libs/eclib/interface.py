@@ -27,9 +27,16 @@ Check that ``eclib`` is imported as needed::
 """
 import sys
 
-from sage.libs.eclib.mwrank import _Curvedata, _mw, _two_descent, parse_point_list
 from sage.rings.integer_ring import IntegerRing
 from sage.structure.sage_object import SageObject
+
+from sage.misc.lazy_import import lazy_import
+from sage.features.libec import Libec
+lazy_import("sage.libs.eclib.mwrank", ["_Curvedata",
+                                       "_mw",
+                                       '_two_descent',
+                                       'parse_point_list'],
+            feature=Libec())
 
 
 class mwrank_EllipticCurve(SageObject):

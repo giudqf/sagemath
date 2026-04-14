@@ -276,8 +276,6 @@ def get_dependencies(pyproject_toml: Path, python: str, platform: str) -> set[st
     # Issue #41555: meson uses pkg-config to search for cblas whose .pc files are in blas-devel
     all_requirements.add("blas-devel")
     all_requirements.add("fortran-compiler")
-    all_requirements = {req for req in all_requirements if not req.startswith("mpmath")}
-    all_requirements.add("mpmath >=1.1.0,<1.4.0")
 
     if platform == "win-64":
         all_requirements.add("vs2022_win-64")
@@ -306,7 +304,7 @@ def get_dependencies(pyproject_toml: Path, python: str, platform: str) -> set[st
     # https://github.com/sagemath/sage/pull/40679
     if platform != "win-64":
         all_requirements.remove("maxima")
-        all_requirements.add("maxima < 5.48.0")
+        all_requirements.add("maxima ==5.49.0")
         all_requirements.remove("singular")
         all_requirements.add("singular ==4.4.1.p5")
 

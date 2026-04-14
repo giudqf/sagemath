@@ -159,16 +159,21 @@ except RuntimeError:
     # subject to the same race condition and since `*maxima-objdir*`
     # has multiple components this is quite plausible to happen.
     maxima_objdir = ecl_eval("*maxima-objdir*").python()[1:-1]
-    import os
     os.makedirs(maxima_objdir, exist_ok=True)
     # Call `(set-pathnames)` again to complete its job.
     ecl_eval("(set-pathnames)")
+
+# Always ensure *maxima-objdir* exists using Python's os.makedirs,
+# which is more robust than ECL's ensure-directories-exist on some
+# platforms (see :issue:`26968`).
+maxima_objdir = ecl_eval("*maxima-objdir*").python()[1:-1]
+os.makedirs(maxima_objdir, exist_ok=True)
 
 ecl_eval("(initialize-runtime-globals)")
 ecl_eval("(setq $nolabels t))")
 ecl_eval("(defun add-lineinfo (x) x)")
 ecl_eval(r"(defun tex-derivative (x l r) (tex (if $derivabbrev (tex-dabbrev x) (tex-d x '\\partial)) l r lop rop ))")
-ecl_eval('(defun principal nil (cond ($noprincipal (diverg)) ((not pcprntd) (merror "Divergent Integral"))))')
+ecl_eval('(defun principal nil (cond ($noprincipal (diverg)) ((not *pcprntd*) (merror "Divergent Integral"))))')
 ecl_eval("(remprop 'mfactorial 'grind)")  # don't use ! for factorials (#11539)
 ecl_eval("(setf $errormsg nil)")
 
@@ -233,7 +238,21 @@ init_code = ['besselexpand : true', 'display2d : false', 'domain : complex', 'ke
 # See trac # 6818.
 init_code.append('nolabels : true')
 for l in init_code:
-    ecl_eval("#$%s$" % l)
+    try:
+        ecl_eval("#$%s$" % l)
+    except RuntimeError as e:
+        # When Maxima compiles share packages (e.g. linearalgebra) for the
+        # first time, it stores compiled binaries in subdirectories of
+        # *maxima-objdir*.  ECL's ensure-directories-exist may fail to
+        # create these subdirectories on some platforms; if so, create
+        # the missing directory with Python and retry.
+        import re
+        m = re.search(r'Cannot open #P"([^"]+)"', str(e))
+        if m:
+            os.makedirs(os.path.dirname(m.group(1)), exist_ok=True)
+            ecl_eval("#$%s$" % l)
+        else:
+            raise
 # To get more debug information uncomment the next line
 # should allow to do this through a method
 # ecl_eval("(setf *standard-output* original-standard-output)")
@@ -1227,6 +1246,8 @@ sage_op_dict = {
     sage.functions.error.erf: "%ERF",
     sage.functions.gamma.gamma_inc: "%GAMMA_INCOMPLETE",
     sage.functions.other.conjugate: "$CONJUGATE",
+    sage.functions.other.imag_part: "%IMAGPART",
+    sage.functions.other.real_part: "%REALPART",
 }
 # we compile the dictionary
 sage_op_dict = {k: EclObject(sage_op_dict[k]) for k in sage_op_dict}

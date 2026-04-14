@@ -51,6 +51,7 @@ Features
    sage/features/kenzo
    sage/features/latex
    sage/features/latte
+   sage/features/libec
    sage/features/libhomfly
    sage/features/lrs
    sage/features/mcqd

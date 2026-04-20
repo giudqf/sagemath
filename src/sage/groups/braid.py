@@ -2119,7 +2119,7 @@ class Braid(FiniteTypeArtinGroupElement):
             ....:     v = q if 'p' in gen_str else 1/q
             ....:     if 'b' in gen_str:
             ....:         return v
-            ....:     elif 'a' in gen_str:
+            ....:     if 'a' in gen_str:
             ....:         return 1 - v
             ....:     return 1
             sage: db_base = db.parent().base_ring()

@@ -1333,24 +1333,24 @@ class ModuleDocumenter(Documenter):
             for member in members.values():
                 if member.__name__ not in self.__all__:
                     member.skipped = True
-
-            return False, list(members.values())
-        memberlist = self.options.members or []
-        ret = []
-        for name in memberlist:
-            if name in members:
-                ret.append(members[name])
-            else:
-                logger.warning(
-                    __(
-                        'missing attribute mentioned in :members: option: '
-                        'module %s, attribute %s'
-                    ),
-                    safe_getattr(self.object, '__name__', '???'),
-                    name,
-                    type='autodoc',
-                )
-        return False, ret
+                return False, list(members.values())
+        else:
+            memberlist = self.options.members or []
+            ret = []
+            for name in memberlist:
+                if name in members:
+                    ret.append(members[name])
+                else:
+                    logger.warning(
+                        __(
+                            'missing attribute mentioned in :members: option: '
+                            'module %s, attribute %s'
+                        ),
+                        safe_getattr(self.object, '__name__', '???'),
+                        name,
+                        type='autodoc',
+                    )
+            return False, ret
 
     def sort_members(
         self, documenters: list[tuple[Documenter, bool]], order: str
@@ -3040,7 +3040,6 @@ class AttributeDocumenter(  # type: ignore[misc]
             )
             if 'hide-value' in metadata:
                 return True
-
         return False
 
     def add_directive_header(self, sig: str) -> None:

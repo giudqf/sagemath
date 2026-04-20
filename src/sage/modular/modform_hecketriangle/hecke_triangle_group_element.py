@@ -2721,7 +2721,7 @@ class HeckeTriangleGroupElement(MatrixGroupElement_generic):
             ....:     d = ComplexField(num_prec)(gamma.d())
             ....:     if c == 0:
             ....:         return 0
-            ....:     elif a + d == 0:
+            ....:     if a + d == 0:
             ....:         return log(-i.n(num_prec)*(c*z + d)*sign(c))
             ....:     return log((c*z+d)*sign(a+d))
 

@@ -1329,10 +1329,10 @@ cdef class NCPolynomialRing_plural(Ring):
                 return False  # GCD(0,0) = 0
             return True  # GCD(x,0) = 1
 
-        elif q == NULL:
+        if q == NULL:
             return True  # GCD(0,x) = 1
 
-        elif p_IsConstant(p, r) or p_IsConstant(q, r):  # assuming a base field
+        if p_IsConstant(p, r) or p_IsConstant(q, r):  # assuming a base field
             return False
 
         for i from 1 <= i <= r.N:

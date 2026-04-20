@@ -30,7 +30,7 @@ EXAMPLES::
     sage: def func(n):
     ....:     if n > 0:
     ....:         return True
-    ....:     elif n < 0:
+    ....:     if n < 0:
     ....:         return False
     ....:     return Unknown
 

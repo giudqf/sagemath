@@ -5,7 +5,7 @@ address to be page-aligned. The unaligned static variable causes
 mprotect() to fail with EINVAL when a signal arrives while interrupts
 are disabled (e.g. inside ecl_cons), crashing with "Unable to mprotect
 environment". Align first_env to 65536 bytes (covers 4K/16K/64K pages).
-See https://github.com/sagemath/sage/pulls/41879
+See https://github.com/sagemath/sage/pull/41879
 
 diff --git a/src/c/main.d b/src/c/main.d
 --- a/src/c/main.d

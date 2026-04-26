@@ -1,24 +1,31 @@
-ECL 26.3.27 changed the main thread environment from mmap-allocated
-(page-aligned) to a static struct first_env. The ECL_USE_MPROTECT fast
-interrupt dispatch calls mprotect() on this struct, which requires the
-address to be page-aligned. The unaligned static variable causes
-mprotect() to fail with EINVAL when a signal arrives while interrupts
-are disabled (e.g. inside ecl_cons), crashing with "Unable to mprotect
-environment". Align first_env to 65536 bytes (covers 4K/16K/64K pages).
-See https://github.com/sagemath/sage/pull/41879
-
 diff --git a/src/c/main.d b/src/c/main.d
+index 7f06fe6a79ecb49a5aaa5eb7fc2e7304252a6bef..f00464c1ef52d5b903ba7c6874c2f49f46cfba3f 100644
 --- a/src/c/main.d
 +++ b/src/c/main.d
-@@ -49,7 +49,12 @@
+@@ -49,7 +49,6 @@
+ /******************************* EXPORTS ******************************/
  
  const char *ecl_self;
 -static struct cl_env_struct first_env;
-+/* Align to page boundary: ECL_USE_MPROTECT calls mprotect() on this
-+   struct for fast interrupt dispatch, which requires a page-aligned
-+   address. Use 65536 to cover all common page sizes (4K/16K/64K).
-+   Prior ECL versions allocated this via mmap() which is always
-+   page-aligned; this was changed to a static variable in 26.3.27. */
-+static struct cl_env_struct __attribute__((aligned(65536))) first_env;
  
  /************************ GLOBAL INITIALIZATION ***********************/
+ 
+@@ -419,7 +418,7 @@ struct cl_core_struct cl_core = {
+ 
+   .system_properties = ECL_NIL,
+ 
+-  .first_env = &first_env,
++  .first_env = NULL,
+ #ifdef ECL_THREADS
+   .processes = ECL_NIL,
+ #endif
+@@ -498,6 +497,9 @@ cl_boot(int argc, char **argv)
+   setbuf(stdin,  stdin_buf);
+   setbuf(stdout, stdout_buf);
+ #endif
++
++  /* The first environment must be available at all times. */
++  cl_core.first_env = _ecl_alloc_env(NULL);
+   init_process();
+ 
+   ARGC = argc;

@@ -271,7 +271,7 @@ def twograph_descendant(G, v, name=None, immutable=None):
     - ``name`` -- (default: ``None``) no name, otherwise derive from the construction
 
     - ``immutable`` -- boolean (default: ``None``); whether to create a
-      mutable/immutable join. ``immutable=None`` (default) means that the graph
+      mutable/immutable graph. ``immutable=None`` (default) means that the graph
       and its descendant will behave the same way.
 
     EXAMPLES:
@@ -297,7 +297,7 @@ def twograph_descendant(G, v, name=None, immutable=None):
         sage: twograph_descendant(p, 5, name=True)
         descendant of Petersen graph at 5: Graph on 9 vertices
 
-    Check the behavior of parameter `ìmmutable``::
+    Check the behavior of parameter ``immutable``::
 
         sage: p = graphs.PetersenGraph()
         sage: twograph_descendant(p, 5).is_immutable()

@@ -5239,7 +5239,7 @@ class Graph(GenericGraph):
           be used here to describe vertex pairs in separate components.
 
         - ``immutable`` -- boolean (default: ``None``); whether to create a
-          mutable/immutable join. ``immutable=None`` (default) means that the
+          mutable/immutable graph. ``immutable=None`` (default) means that the
           graph and its distance graph will behave the same way.
 
         OUTPUT:
@@ -5352,7 +5352,7 @@ class Graph(GenericGraph):
             ...
             ValueError: distance graph for a negative distance (d=-3) is not defined
 
-        Check the behavior of parameter `ìmmutable``::
+        Check the behavior of parameter ``immutable``::
 
             sage: G = graphs.PathGraph(5)
             sage: G.distance_graph(2).is_immutable()

@@ -112,7 +112,7 @@ class SageDoctestModule(DoctestModule):
                     root=self.config.rootpath,
                     consider_namespace_packages=True,
                 )
-            except ImportError as exception:
+            except ImportError:
                 if self.config.getvalue("doctest_ignore_import_errors"):
                     pytest.skip("unable to import module %r" % self.path)
                 else:
@@ -259,7 +259,6 @@ def pytest_ignore_collect(
     root = config.rootpath
     if (
         is_subpath(collection_path, root / "src" / "sage_docbuild")
-        or is_subpath(collection_path, root / "src" / "sage_setup")
         or collection_path == root / "src" / "build-docs.py"
     ):
         # Fails to import with Meson

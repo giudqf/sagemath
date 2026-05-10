@@ -88,27 +88,27 @@ graph_constructors = [
     (graphs.DegreeSequenceTree, ([3,1,3,3,1,1,1,2,1],), {}),
     # distance_regular.py
     (graph_from_GQ_spread, (2, 4), {}),
+    (graphs.AlternatingFormsGraph, (2, 2), {}),
+    (graphs.BilinearFormsGraph, (1, 1, 2), {}),
     (graphs.ConwaySmith_for_3S7, (), {}),
     (graphs.DoubleGrassmannGraph, (2, 0), {}),
     (graphs.DoubleOddGraph, (1,), {}),
     (graphs.DoublyTruncatedWittGraph, (), {}),
     (graphs.FosterGraph3S6, (), {}),
+    (graphs.GeneralisedHexagonGraph, (1, 2), {}),
+    (graphs.GeneralisedOctagonGraph, (1, 1), {}),
     (graphs.GrassmannGraph, (2, 3, 1), {}),
     (graphs.HalfCube, (2,), {}),
     (graphs.HermitianFormsGraph, (1, 2), {}),
     (graphs.LargeWittGraph, (), {}),
-    # (graphs.LeonardGraph, (), {}),  # after 41723
+    (graphs.LeonardGraph, (), {}),
     (graphs.TruncatedWittGraph, (), {}),
-    # (graphs.UstimenkoGraph, (2, 2), {}),  # after 41723
+    (graphs.UstimenkoGraph, (2, 2), {}),
     (graphs.cocliques_HoffmannSingleton, (), {}),
     (graphs.distance_3_doubly_truncated_Golay_code_graph, (), {}),
+    (graphs.shortened_000_111_extended_binary_Golay_code_graph, (), {}),
     (graphs.shortened_00_11_binary_Golay_code_graph, (), {}),
     (graphs.vanLintSchrijverGraph, (), {}),
-    # (graphs.AlternatingFormsGraph, (2, 2), {}),  # after 41723
-    # (graphs.BilinearFormsGraph, (1, 1, 2), {}),  # after 41723
-    # (graphs.shortened_000_111_extended_binary_Golay_code_graph, (), {}),  # after 41723
-    # (graphs.GeneralisedHexagonGraph, (1, 2), {}),  # after 41725
-    # (graphs.GeneralisedOctagonGraph, (1, 1), {}),  # after 41725
     # (graphs.IvanovIvanovFaradjevGraph, (), {}),               # optional - internet gap_package_atlasrep
     # (graphs.J2Graph, (), {}),                                 # optional - internet gap_package_atlasrep
     # (graphs.graph_3O73, (), {}),                              # optional - internet gap_package_atlasrep
@@ -129,8 +129,7 @@ graph_constructors = [
     (graphs.FriendshipGraph, (2,), {}),
     (graphs.FuzzyBallGraph, ([3, 1], 2), {}),
     (graphs.GeneralizedPetersenGraph, (5, 2), {}),
-    (graphs.GeneralizedSierpinskiGraph,
-     (graphs.CycleGraph(3), 2), {'stretch': 1}),
+    (graphs.GeneralizedSierpinskiGraph, (graphs.CycleGraph(3), 2), {'stretch': 1}),
     (graphs.GoethalsSeidelGraph, (2, 3), {}),
     (graphs.HammingGraph, (1, 2), {}),
     (graphs.HanoiTowerGraph, (2, 3), {'labels': False, 'positions': False}),

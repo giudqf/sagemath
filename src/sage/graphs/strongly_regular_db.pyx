@@ -2829,7 +2829,7 @@ def strongly_regular_graph(int v, int k, int l, int mu=-1, bint existence=False,
       correct before returning it. As this is expected to be useless, you may
       want to disable it whenever you want speed.
 
-     - ``immutable`` -- boolean (default: ``False``); whether to return an
+    - ``immutable`` -- boolean (default: ``False``); whether to return an
       immutable or a mutable graph. This parameter is only only when
       ``existence`` is ``False``.
 

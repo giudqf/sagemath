@@ -359,8 +359,7 @@ cdef class OrePolynomial(AlgebraElement):
         """
         if self:
             return self[0]
-        else:
-            return self.base_ring().zero()
+        return self.base_ring().zero()
 
     def leading_coefficient(self):
         r"""
@@ -411,13 +410,9 @@ cdef class OrePolynomial(AlgebraElement):
         #       automorphisms. Once that is available, general case can
         #       be implemented. Reference: http://bit.ly/29Vidu7
         if self._parent.base_ring().is_integral_domain():
-            if self.degree() == 0 and self[0].is_unit():
-                return True
-            else:
-                return False
-        else:
-            raise NotImplementedError("is_unit is not implemented for Ore polynomial rings "
-                                      "over base rings which are not integral domains")
+            return self.degree() == 0 and self[0].is_unit()
+        raise NotImplementedError("is_unit is not implemented for Ore polynomial rings "
+                                  "over base rings which are not integral domains")
 
     def is_nilpotent(self):
         r"""
@@ -1780,11 +1775,9 @@ cdef class OrePolynomial(AlgebraElement):
             return self
         if n > 0:
             return self._parent(n * [self.base_ring().zero()] + self.list(), check=False)
-        if n < 0:
-            if n > self.degree():
-                return self._parent([])
-            else:
-                return self._parent(self.list()[-n:], check=False)
+        if n > self.degree():
+            return self._parent([])
+        return self._parent(self.list()[-n:], check=False)
 
     def __lshift__(self, k):
         r"""
@@ -2844,8 +2837,7 @@ cdef class OrePolynomial_generic_dense(OrePolynomial):
         """
         if sparse:
             return [c for c in self._coeffs if not c.is_zero()]
-        else:
-            return self._coeffs
+        return self._coeffs
 
     def hilbert_shift(self, s, var=None):
         r"""

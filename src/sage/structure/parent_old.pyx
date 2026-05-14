@@ -224,8 +224,7 @@ cdef class Parent(parent.Parent):
     cpdef _coerce_map_from_(self, S):
         if self._element_constructor is None:
             return self.__coerce_map_from_c(S)
-        else:
-            return parent.Parent._coerce_map_from_(self, S)
+        return parent.Parent._coerce_map_from_(self, S)
 
     @cached_method
     def _an_element_(self):

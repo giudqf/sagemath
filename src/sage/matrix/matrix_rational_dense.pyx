@@ -539,8 +539,7 @@ cdef class Matrix_rational_dense(Matrix_dense):
                 if k:
                     if k > 0:
                         return rich_to_bool(op, 1)
-                    else:
-                        return rich_to_bool(op, -1)
+                    return rich_to_bool(op, -1)
         return rich_to_bool(op, 0)
 
     cdef _vector_times_matrix_(self, Vector v):

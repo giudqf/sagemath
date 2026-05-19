@@ -5226,7 +5226,7 @@ class Graph(GenericGraph):
         return [v for v in self if ecc[v] == d]
 
     @doc_index("Distances")
-    def distance_graph(self, dist):
+    def distance_graph(self, dist, immutable=None):
         r"""
         Return the graph on the same vertex set as the original graph but
         vertices are adjacent in the returned graph if and only if they are at
@@ -5237,6 +5237,10 @@ class Graph(GenericGraph):
         - ``dist`` -- nonnegative integer or a list of nonnegative integers;
           specified distance(s) for the connecting vertices. ``Infinity`` may
           be used here to describe vertex pairs in separate components.
+
+        - ``immutable`` -- boolean (default: ``None``); whether to create a
+          mutable/immutable graph. ``immutable=None`` (default) means that the
+          graph and its distance graph will behave the same way.
 
         OUTPUT:
 
@@ -5348,6 +5352,19 @@ class Graph(GenericGraph):
             ...
             ValueError: distance graph for a negative distance (d=-3) is not defined
 
+        Check the behavior of parameter ``immutable``::
+
+            sage: G = graphs.PathGraph(5)
+            sage: G.distance_graph(2).is_immutable()
+            False
+            sage: G.distance_graph(2, immutable=True).is_immutable()
+            True
+            sage: G = graphs.PathGraph(5, immutable=True)
+            sage: G.distance_graph(2).is_immutable()
+            True
+            sage: G.distance_graph(2, immutable=False).is_immutable()
+            False
+
         AUTHOR:
 
         Rob Beezer, 2009-11-25, :issue:`7533`
@@ -5374,29 +5391,32 @@ class Graph(GenericGraph):
             dstring = "distances " + str(sorted(distances))
         name = "Distance graph for %s in " % dstring + self.name()
         looped = ZZ(0) in s_distances
-        from sage.graphs.graph import Graph
-        D = Graph([self, []], format='vertices_and_edges',
-                  multiedges=False, loops=looped,
-                  pos=copy(self.get_pos()), name=name)
 
         # Create the appropriate edges
-        import itertools
-        if self.is_connected():
-            CC = [self]
-        else:
-            CC = self.connected_components_subgraphs()
-            if Infinity in s_distances:
-                # add edges between connected components
-                for A, B in itertools.combinations(CC, 2):
-                    D.add_edges(itertools.product(A, B))
-        for g in CC:
-            d = g.distance_all_pairs()
-            for u, v in itertools.combinations(g, 2):
-                if d[u][v] in s_distances:
-                    D.add_edge(u, v)
-        if looped:
-            D.add_edges((u, u) for u in self)
-        return D
+        def edges():
+            import itertools
+            if self.is_connected():
+                CC = [self]
+            else:
+                CC = self.connected_components_subgraphs()
+                if Infinity in s_distances:
+                    # add edges between connected components
+                    for A, B in itertools.combinations(CC, 2):
+                        yield from itertools.product(A, B)
+            for g in CC:
+                d = g.distance_all_pairs()
+                for u, v in itertools.combinations(g, 2):
+                    if d[u][v] in s_distances:
+                        yield (u, v)
+            if looped:
+                yield from ((u, u) for u in self)
+
+        if immutable is None:
+            immutable = self.is_immutable()
+        from sage.graphs.graph import Graph
+        return Graph([self, edges()], format='vertices_and_edges',
+                     multiedges=False, loops=looped, name=name,
+                     pos=copy(self.get_pos()), immutable=immutable)
 
     # Constructors
 

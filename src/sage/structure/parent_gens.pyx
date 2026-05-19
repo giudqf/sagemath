@@ -146,9 +146,15 @@ cdef class ParentWithGens(ParentWithBase):
         """
         if self._element_constructor is not None:
             return parent.Parent._assign_names(self, names=names, normalize=normalize)
-        if names is None: return
+        if names is None:
+            return
         if normalize:
-            names = category_object.normalize_names(self.ngens(), names)
+            # Normalize the empty string, but do NOT normalize an
+            # empty collection of names. As we are passing in the
+            # expected number of generators, the latter fails in the
+            # common case where there are generators but no variables.
+            if names or isinstance(names, str):
+                names = category_object.normalize_names(self.ngens(), names)
         if self._names is not None and names != self._names:
             raise ValueError('variable names cannot be changed after object creation.')
         if isinstance(names, str):

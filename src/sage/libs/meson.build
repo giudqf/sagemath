@@ -7,40 +7,19 @@ if not sirocco.found()
     disabler: true,
   )
 endif
-# ECL cannot be found via pkg-config; use ecl-config to get include dirs
-ecl_lib = cc.find_library('ecl', required: false, disabler: true)
-if ecl_lib.found()
-  ecl_config = find_program('ecl-config', required: false)
-  if ecl_config.found()
-    ecl_cflags = run_command(ecl_config, '--cflags', check: false)
-    if ecl_cflags.returncode() == 0
-      ecl_inc_args = []
-      foreach arg : ecl_cflags.stdout().strip().split()
-        if arg.startswith('-I')
-          ecl_inc_args += arg
-        endif
-      endforeach
-      ecl = declare_dependency(
-        dependencies: ecl_lib,
-        compile_args: ecl_inc_args,
-      )
-    else
-      warning(
-        'ecl-config --cflags failed; falling back to ecl_lib without include dirs. This may cause ECL to not work correctly in some incremental builds.',
-      )
-      ecl = ecl_lib
-    endif
-  else
-    warning(
-      'ecl-config not found; falling back to ecl_lib without include dirs. This may cause ECL to not work correctly in some incremental builds.',
-    )
-    ecl = ecl_lib
-  endif
-elif not is_windows
-  ecl_proj = subproject('ecl')
-  ecl = ecl_proj.get_variable('ecl_dep')
+# ECL cannot be found via pkg-config; use ecl-config for the matching
+# compiler and linker flags. ECL's Makefile expands the rpath placeholder
+# in ecl-config to the installed libdir.
+ecl_config = find_program('ecl-config', required: not is_windows)
+if ecl_config.found()
+  ecl_cflags = run_command(ecl_config, '--cflags', check: true)
+  ecl_libs = run_command(ecl_config, '--libs', check: true)
+  ecl = declare_dependency(
+    compile_args: ecl_cflags.stdout().strip().split(),
+    link_args: ecl_libs.stdout().strip().split(),
+  )
 else
-  ecl = ecl_lib
+  ecl = disabler()
 endif
 ecl_bin = find_program('ecl', required: false)
 if ecl_bin.found()

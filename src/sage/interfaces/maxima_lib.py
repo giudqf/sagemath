@@ -113,6 +113,7 @@ in ``DOT_SAGE`` since we expect it to have more latency than ``/tmp``.
 #                  https://www.gnu.org/licenses/
 # ****************************************************************************
 import os
+import re
 
 import sage.rings.real_double
 import sage.symbolic.expression
@@ -168,6 +169,57 @@ except RuntimeError:
 # platforms (see :issue:`26968`).
 maxima_objdir = ecl_eval("*maxima-objdir*").python()[1:-1]
 os.makedirs(maxima_objdir, exist_ok=True)
+
+
+def _recover_from_ecl_file_error(error, objdir=None):
+    r"""
+    Try to recover from an ECL file-open failure in Maxima's object cache.
+
+    TESTS:
+
+    A stale ECL ``.fas`` file may refer to a companion ``.data`` file
+    which is not present.  In that case, remove the stale compiled file
+    so that Maxima can recompile the source on the next attempt::
+
+        sage: from sage.interfaces.maxima_lib import _recover_from_ecl_file_error
+        sage: import os, tempfile
+        sage: with tempfile.TemporaryDirectory() as d:
+        ....:     stale = os.path.join(d, 'share', 'linearalgebra', 'mring.fas')
+        ....:     missing = os.path.splitext(stale)[0] + '.data'
+        ....:     os.makedirs(os.path.dirname(stale))
+        ....:     with open(stale, 'w'):
+        ....:         pass
+        ....:     _ = _recover_from_ecl_file_error(
+        ....:         RuntimeError(f'ECL says: Cannot open #P"{missing}".'), objdir=d)
+        ....:     os.path.exists(stale), os.path.isdir(os.path.dirname(missing))
+        (False, True)
+    """
+    m = re.search(r'Cannot open #P"([^"]+)"', str(error))
+    if not m:
+        return False
+
+    path = m.group(1)
+    dirname = os.path.dirname(path)
+    if dirname:
+        os.makedirs(dirname, exist_ok=True)
+
+    objdir = maxima_objdir if objdir is None else objdir
+    try:
+        in_objdir = (os.path.commonpath([os.path.abspath(path),
+                                         os.path.abspath(objdir)])
+                     == os.path.abspath(objdir))
+    except ValueError:
+        in_objdir = False
+
+    if in_objdir and os.path.splitext(path)[1] == ".data":
+        compiled_path = os.path.splitext(path)[0] + ".fas"
+        try:
+            os.remove(compiled_path)
+        except FileNotFoundError:
+            pass
+
+    return True
+
 
 ecl_eval("(initialize-runtime-globals)")
 ecl_eval("(setq $nolabels t))")
@@ -241,15 +293,7 @@ for l in init_code:
     try:
         ecl_eval("#$%s$" % l)
     except RuntimeError as e:
-        # When Maxima compiles share packages (e.g. linearalgebra) for the
-        # first time, it stores compiled binaries in subdirectories of
-        # *maxima-objdir*.  ECL's ensure-directories-exist may fail to
-        # create these subdirectories on some platforms; if so, create
-        # the missing directory with Python and retry.
-        import re
-        m = re.search(r'Cannot open #P"([^"]+)"', str(e))
-        if m:
-            os.makedirs(os.path.dirname(m.group(1)), exist_ok=True)
+        if _recover_from_ecl_file_error(e):
             ecl_eval("#$%s$" % l)
         else:
             raise
@@ -263,6 +307,18 @@ maxima_eval = ecl_eval("""
 (defun maxima-eval( form )
     (with-$error (meval form)))
 """)
+
+
+def _maxima_eval_with_recovery(statement):
+    """
+    Evaluate ``statement`` and retry after recoverable ECL file errors.
+    """
+    try:
+        return maxima_eval("#$%s$" % statement)
+    except RuntimeError as e:
+        if _recover_from_ecl_file_error(e):
+            return maxima_eval("#$%s$" % statement)
+        raise
 
 # Number of instances of this interface
 maxima_lib_instances = 0
@@ -494,12 +550,13 @@ class MaximaLib(MaximaAbstract):
                     statement = line[:ind_semi]
                     line = line[ind_semi + 1:]
                 if statement:
-                    result = ((result + '\n') if result else '') + max_to_string(maxima_eval("#$%s$" % statement))
+                    result = (((result + '\n') if result else '')
+                              + max_to_string(_maxima_eval_with_recovery(statement)))
             else:
                 statement = line[:ind_dollar]
                 line = line[ind_dollar + 1:]
                 if statement:
-                    maxima_eval("#$%s$" % statement)
+                    _maxima_eval_with_recovery(statement)
         if not reformat:
             return result
         return ' '.join(x.strip() for x in result.split())

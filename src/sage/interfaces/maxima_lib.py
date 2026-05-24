@@ -175,11 +175,29 @@ def _recover_from_ecl_file_error(error, objdir=None):
     r"""
     Try to recover from an ECL file-open failure in Maxima's object cache.
 
+    Intended for use only during module initialization (the ``init_code``
+    loop below), before any user computation has run.  Two failure modes
+    are addressed:
+
+    - ECL's ``ensure-directories-exist`` occasionally fails to create
+      subdirectories of ``*maxima-objdir*`` (see :issue:`26968`); we
+      create the missing directory with Python and let the caller retry.
+    - A stale ``.fas`` in ``*maxima-objdir*`` may reference a companion
+      ``.data`` that is no longer present; we remove the stale ``.fas``
+      so that the next attempt falls back to the source.
+
+    Do not call this from the user-evaluation path.  Once user code is
+    running, deleting a ``.fas`` will not cause Maxima to regenerate it
+    (Lisp does not auto-recompile on file-open failure -- at best the
+    source is re-run interpreted), and silently mutating the per-user
+    compiled cache mid-computation is the wrong layer at which to repair
+    bad install state.
+
     TESTS:
 
     A stale ECL ``.fas`` file may refer to a companion ``.data`` file
     which is not present.  In that case, remove the stale compiled file
-    so that Maxima can recompile the source on the next attempt::
+    so that Maxima falls back to the source on the next attempt::
 
         sage: from sage.interfaces.maxima_lib import _recover_from_ecl_file_error
         sage: import os, tempfile
@@ -307,18 +325,6 @@ maxima_eval = ecl_eval("""
 (defun maxima-eval( form )
     (with-$error (meval form)))
 """)
-
-
-def _maxima_eval_with_recovery(statement):
-    """
-    Evaluate ``statement`` and retry after recoverable ECL file errors.
-    """
-    try:
-        return maxima_eval("#$%s$" % statement)
-    except RuntimeError as e:
-        if _recover_from_ecl_file_error(e):
-            return maxima_eval("#$%s$" % statement)
-        raise
 
 # Number of instances of this interface
 maxima_lib_instances = 0
@@ -550,13 +556,12 @@ class MaximaLib(MaximaAbstract):
                     statement = line[:ind_semi]
                     line = line[ind_semi + 1:]
                 if statement:
-                    result = (((result + '\n') if result else '')
-                              + max_to_string(_maxima_eval_with_recovery(statement)))
+                    result = ((result + '\n') if result else '') + max_to_string(maxima_eval("#$%s$" % statement))
             else:
                 statement = line[:ind_dollar]
                 line = line[ind_dollar + 1:]
                 if statement:
-                    _maxima_eval_with_recovery(statement)
+                    maxima_eval("#$%s$" % statement)
         if not reformat:
             return result
         return ' '.join(x.strip() for x in result.split())

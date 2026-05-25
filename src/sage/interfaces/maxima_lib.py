@@ -175,19 +175,19 @@ def _recover_from_ecl_file_error(error, objdir=None):
     r"""
     Try to recover from an ECL file-open failure in Maxima's object cache.
 
-    Two failure modes are addressed:
+    Used only from the ``init_code`` loop below, before any user
+    computation has run.  Two failure modes are addressed:
 
     - ECL's ``ensure-directories-exist`` occasionally fails to create
       subdirectories of ``*maxima-objdir*`` (see :issue:`26968`); we
       create the missing directory with Python and let the caller retry.
     - A stale ``.fas`` in ``*maxima-objdir*`` may reference a companion
       ``.data`` that is no longer present; we remove the stale ``.fas``
-      so that Maxima falls back to the source on the next attempt
-      (Maxima will then run the source interpreted -- this restores
-      correctness, just not the compiled-cache performance).
+      so that Maxima falls back to the source on the next attempt.
 
-    Note that ``*maxima-objdir*`` (typically ``~/.maxima/binary/...``) is
-    the per-user compile cache, not the read-only Maxima install tree.
+    Note that ``*maxima-objdir*`` (typically
+    ``$DOT_SAGE/maxima/binary/...``) is the per-user ECL compile cache,
+    not the read-only Maxima install tree.
 
     TESTS:
 
@@ -321,31 +321,6 @@ maxima_eval = ecl_eval("""
 (defun maxima-eval( form )
     (with-$error (meval form)))
 """)
-
-
-def _maxima_eval_with_recovery(statement):
-    """
-    Evaluate ``statement`` and retry after recoverable ECL file errors.
-
-    Sage code occasionally triggers Maxima ``load(...)`` calls outside
-    the ``init_code`` block above -- for example
-    :func:`sage.calculus.desolvers.desolve` runs ``load('contrib_ode)``
-    on demand, which in turn pulls in ``share/linearalgebra/mring``.
-    If the per-user object cache (``*maxima-objdir*``, typically under
-    ``$DOT_SAGE/maxima/binary/...``) contains an orphan ``.fas`` whose
-    companion ``.data`` is missing, that lazy load fails with
-    ``Cannot open #P"...mring.data"``.
-
-    The path being mutated here is the per-user ECL compile cache, not
-    the read-only Maxima install tree; see
-    :func:`_recover_from_ecl_file_error` for what counts as recoverable.
-    """
-    try:
-        return maxima_eval("#$%s$" % statement)
-    except RuntimeError as e:
-        if _recover_from_ecl_file_error(e):
-            return maxima_eval("#$%s$" % statement)
-        raise
 
 # Number of instances of this interface
 maxima_lib_instances = 0
@@ -577,13 +552,12 @@ class MaximaLib(MaximaAbstract):
                     statement = line[:ind_semi]
                     line = line[ind_semi + 1:]
                 if statement:
-                    result = (((result + '\n') if result else '')
-                              + max_to_string(_maxima_eval_with_recovery(statement)))
+                    result = ((result + '\n') if result else '') + max_to_string(maxima_eval("#$%s$" % statement))
             else:
                 statement = line[:ind_dollar]
                 line = line[ind_dollar + 1:]
                 if statement:
-                    _maxima_eval_with_recovery(statement)
+                    maxima_eval("#$%s$" % statement)
         if not reformat:
             return result
         return ' '.join(x.strip() for x in result.split())

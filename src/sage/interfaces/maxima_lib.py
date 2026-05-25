@@ -243,6 +243,24 @@ ecl_eval('(defun principal nil (cond ($noprincipal (diverg)) ((not *pcprntd*) (m
 ecl_eval("(remprop 'mfactorial 'grind)")  # don't use ! for factorials (#11539)
 ecl_eval("(setf $errormsg nil)")
 
+# Replace Maxima's `loadfile` with a version that does not swallow the
+# underlying CL error.  Stock `loadfile` wraps the load in `(errset ...)`,
+# discards whatever the load actually signalled, and reports the generic
+# "loadfile: failed to load X" -- making CI failures undiagnosable.
+# Letting the original condition propagate gives us the real cause.
+ecl_eval(r"""
+(defun loadfile (file findp printp)
+  (and findp (member $loadprint '(nil $loadfile) :test #'equal) (setq printp nil))
+  (if printp (format t (intl:gettext "loadfile: loading ~A.~%") file))
+  (let* ((path (pathname file))
+         (*package* (find-package :maxima))
+         ($load_pathname path)
+         (*read-base* 10.))
+    #-sbcl (load (pathname file))
+    #+sbcl (with-compilation-unit nil (load (pathname file)))
+    (namestring path)))
+""")
+
 # The following is an adaptation of the "retrieve" function in maxima
 # itself. This routine is normally responsible for displaying a
 # question and returning the answer. Our version throws an error in

@@ -198,6 +198,11 @@ cdef class GabowEdgeConnectivity:
     cdef bint dfs_preprocessing  # whether to use DFS-based fast initialization
     cdef bint use_rec  # whether to use the recursive DFS initialization
 
+    # State for arborescence packing (Gabow 1995, extension of the connectivity algorithm).
+    # Stored separately from ``self.F`` since the latter mixes in- and out-arborescences
+    # produced by ``compute_edge_connectivity``.
+    cdef vector[vector[int]] arborescence_F  # saved out-arborescence edge sets, one per packed tree
+
     def __init__(self, G, dfs_preprocessing=True, use_rec=False):
         r"""
         Initialize this object.
@@ -1197,17 +1202,226 @@ cdef class GabowEdgeConnectivity:
     # Packing arborescences
     #
 
-    def edge_disjoint_spanning_trees(self):
+    cdef bint compute_arborescence_packing(self, int k, int root_idx) except -1:
         r"""
-        Iterator over the edge disjoint spanning trees.
+        Build ``k`` edge-disjoint out-arborescences rooted at ``root_idx``.
+
+        This is the packing analog of :meth:`compute_edge_connectivity`. It
+        invokes :meth:`construct_trees` in the ``reverse=False`` direction
+        only, building out-arborescences, and snapshots the edge set of each
+        successful tree into :attr:`arborescence_F`.
+
+        INPUT:
+
+        - ``k`` -- integer; number of arborescences to pack
+
+        - ``root_idx`` -- integer; internal index of the root vertex (i.e.
+          the position of the root in ``self.int_to_vertex``)
+
+        OUTPUT:
+
+        ``True`` if ``k`` edge-disjoint spanning out-arborescences rooted at
+        ``root_idx`` were successfully constructed; ``False`` otherwise.
 
         EXAMPLES::
 
             sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
             sage: D = digraphs.Complete(5)
-            sage: GabowEdgeConnectivity(D).edge_disjoint_spanning_trees()
-            Traceback (most recent call last):
-            ...
-            NotImplementedError: this method has not been implemented yet
+            sage: trees = GabowEdgeConnectivity(D).edge_disjoint_spanning_trees(k=4)
+            sage: len(trees)
+            4
         """
-        raise NotImplementedError('this method has not been implemented yet')
+        if k <= 0:
+            self.arborescence_F.clear()
+            return True
+        if k > self.max_ec:
+            return False
+
+        # Reset out-direction edge state, tree edge lists, edge labels and
+        # the DFS-tree edge marker ``self.T`` so this method is independent
+        # of any prior compute_edge_connectivity run.
+        cdef int j
+        for j in range(self.m):
+            self.edge_state_1[j] = self.UNUSED
+            self.labels[j] = self.UNUSED
+            self.T[j] = False
+        cdef int sz = <int>self.tree_edges.size()
+        for j in range(sz):
+            self.tree_edges[j].clear()
+
+        self.root_vertex = root_idx
+        self.next_f_tree = 0
+
+        # Temporarily disable DFS preprocessing for this method. The DFS-based
+        # initialization in ``increase_memory_for_new_tree`` was designed for
+        # the connectivity computation's alternating in/out direction and
+        # depends on cached state populated by ``__init__``. For correctness
+        # under arbitrary ``root_idx``, we use the plain initialization here.
+        # (Re-enabling the speedup is a future optimization.)
+        cdef bint saved_dfs = self.dfs_preprocessing
+        self.dfs_preprocessing = False
+
+        cdef int i
+        cdef bint success = True
+        for i in range(k):
+            if not self.construct_trees(False, i):
+                success = False
+                break
+            sig_check()
+
+        self.dfs_preprocessing = saved_dfs
+
+        if not success:
+            return False
+
+        # Snapshot the final state, AFTER all k trees are built. We cannot
+        # snapshot after each construct_trees(False, i) because the
+        # matroid-intersection augmentation may rearrange edges between
+        # already-built trees while building later ones; only the final
+        # state is the consistent k-intersection.
+        self.save_arborescence_packing_intersection(k)
+        return True
+
+    cdef void save_arborescence_packing_intersection(self, int k) noexcept:
+        r"""
+        Snapshot the first ``k`` trees from ``tree_edges`` into
+        ``arborescence_F``.
+
+        This is the packing analog of :meth:`save_current_k_intersection`,
+        but it preserves only the out-arborescence edges produced by
+        :meth:`compute_arborescence_packing` and leaves ``self.F``
+        untouched so the connectivity computation can use it independently.
+
+        Must be called once, after all ``k`` invocations of
+        ``construct_trees(False, i)`` have completed: matroid-intersection
+        augmentation can rearrange edges between earlier trees during the
+        construction of later ones, so only the final state of
+        ``tree_edges`` is a consistent ``k``-intersection.
+
+        INPUT:
+
+        - ``k`` -- integer; number of trees to snapshot
+
+        EXAMPLES::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: _ = GabowEdgeConnectivity(D).edge_disjoint_spanning_trees(k=1)
+        """
+        cdef int i, e_id
+        self.arborescence_F.resize(k)
+        for i in range(k):
+            self.arborescence_F[i].clear()
+            for e_id in self.tree_edges[i]:
+                self.arborescence_F[i].push_back(e_id)
+
+    def edge_disjoint_spanning_trees(self, k=None, root=None):
+        r"""
+        Return a list of ``k`` edge-disjoint spanning out-arborescences
+        rooted at ``root``.
+
+        Following [Gabow1995]_ and Edmonds' branching theorem, the maximum
+        number of edge-disjoint spanning out-arborescences rooted at a
+        vertex ``r`` equals the minimum ``r``-cut of the digraph. When the
+        digraph is strongly connected, this is at least the edge
+        connectivity ``ec`` of the digraph.
+
+        INPUT:
+
+        - ``k`` -- integer or ``None`` (default: ``None``); the number of
+          edge-disjoint spanning arborescences to return. If ``None``, the
+          method returns ``self.ec`` arborescences (the value computed by
+          :meth:`edge_connectivity`).
+
+        - ``root`` -- vertex of the input digraph or ``None``
+          (default: ``None``); the common root of the returned
+          arborescences. If ``None``, defaults to the first vertex of the
+          digraph (the same convention used by the MILP backend in
+          :meth:`~sage.graphs.generic_graph.GenericGraph.edge_disjoint_spanning_trees`).
+
+        OUTPUT:
+
+        A list of :class:`~sage.graphs.digraph.DiGraph`, each on the same
+        vertex set as the input. Every returned arborescence is rooted at
+        ``root``: the root has indegree 0, every other vertex has
+        indegree 1, and every vertex is reachable from ``root``. The
+        returned arborescences are pairwise edge-disjoint.
+
+        EXAMPLES:
+
+        On a complete digraph, the algorithm returns ``n-1`` arborescences::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: trees = GabowEdgeConnectivity(D).edge_disjoint_spanning_trees(k=4)
+            sage: len(trees)
+            4
+            sage: all(T.num_edges() == 4 for T in trees)
+            True
+
+        The returned arborescences are pairwise edge-disjoint::
+
+            sage: D = digraphs.Complete(5)
+            sage: trees = GabowEdgeConnectivity(D).edge_disjoint_spanning_trees(k=4)
+            sage: all_edges = sum((T.edges(labels=False, sort=False) for T in trees), [])
+            sage: len(all_edges) == len(set(all_edges))
+            True
+
+        Trivial case::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: GabowEdgeConnectivity(D).edge_disjoint_spanning_trees(k=0)
+            []
+
+        Asking for more arborescences than the digraph can support raises
+        :class:`~sage.categories.sets_cat.EmptySetError`::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: from sage.categories.sets_cat import EmptySetError
+            sage: D = digraphs.Complete(5)
+            sage: try:
+            ....:     _ = GabowEdgeConnectivity(D).edge_disjoint_spanning_trees(k=5)
+            ....: except EmptySetError:
+            ....:     print("EmptySetError")
+            EmptySetError
+        """
+        from sage.graphs.digraph import DiGraph
+        from sage.categories.sets_cat import EmptySetError
+
+        # Default k to the edge connectivity
+        if k is None:
+            if not self.ec_checked:
+                self.compute_edge_connectivity()
+            k = self.ec
+
+        # Trivial / empty packing
+        if k <= 0:
+            return []
+
+        # Resolve the root vertex (default: first vertex of the graph)
+        cdef int root_idx = 0
+        if root is not None:
+            if root not in self.int_to_vertex:
+                raise ValueError("vertex {!r} is not a vertex of the graph".format(root))
+            root_idx = self.int_to_vertex.index(root)
+
+        # Run the packing
+        if not self.compute_arborescence_packing(k, root_idx):
+            raise EmptySetError(
+                "this digraph does not contain {} edge-disjoint spanning "
+                "arborescences rooted at {!r}".format(k, self.int_to_vertex[root_idx]))
+
+        # Build DiGraphs from the saved arborescence edge sets
+        cdef int i, e_id
+        vertices = list(self.int_to_vertex)
+        result = []
+        for i in range(k):
+            edges = []
+            for e_id in self.arborescence_F[i]:
+                u = self.int_to_vertex[self.tail[e_id]]
+                v = self.int_to_vertex[self.head[e_id]]
+                edges.append((u, v))
+            result.append(DiGraph([vertices, edges], format='vertices_and_edges'))
+
+        return result

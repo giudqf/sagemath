@@ -94,10 +94,11 @@ cdef class GabowEdgeConnectivity:
         sage: D = DiGraph(dig6_string)
         sage: GabowEdgeConnectivity(D).edge_connectivity()
         5
-        sage: GabowEdgeConnectivity(D).edge_disjoint_spanning_trees()
-        Traceback (most recent call last):
-        ...
-        NotImplementedError: this method has not been implemented yet
+        sage: trees = GabowEdgeConnectivity(D).edge_disjoint_spanning_trees()
+        sage: len(trees)
+        5
+        sage: all(T.num_edges() == D.order() - 1 for T in trees)
+        True
 
     Corner cases::
 

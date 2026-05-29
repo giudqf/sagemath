@@ -204,6 +204,15 @@ cdef class GabowEdgeConnectivity:
     # produced by ``compute_edge_connectivity``.
     cdef vector[vector[int]] arborescence_F  # saved out-arborescence edge sets, one per packed tree
 
+    # Phase 2 (extraction) state -- used by find_tree to carve one spanning
+    # out-arborescence at a time out of the k-intersection.
+    cdef bint* arbor_edge      # per-edge: True if edge belongs to the arborescence currently extracted
+    cdef bint* in_A            # per-vertex: True if vertex is in the reachable set A (grown from root)
+    cdef bint* in_X            # per-vertex: True if vertex is exhausted (no usable outgoing edge left)
+    cdef bint* marked_edge     # per-edge: True if edge has been processed in the current find_tree call
+    cdef int* A_order          # ordered list of vertices added to A (root first)
+    cdef int A_size            # number of vertices currently in A
+
     def __init__(self, G, dfs_preprocessing=True, use_rec=False):
         r"""
         Initialize this object.
@@ -291,6 +300,13 @@ cdef class GabowEdgeConnectivity:
         self.tree_edges_incident.resize(self.n)
         self.T = <bint*>self.mem.calloc(self.m, sizeof(bint))
         self.visited = <bint*>self.mem.calloc(self.n, sizeof(bint))
+
+        # Phase 2 (arborescence extraction) buffers
+        self.arbor_edge = <bint*>self.mem.calloc(self.m, sizeof(bint))
+        self.marked_edge = <bint*>self.mem.calloc(self.m, sizeof(bint))
+        self.in_A = <bint*>self.mem.calloc(self.n, sizeof(bint))
+        self.in_X = <bint*>self.mem.calloc(self.n, sizeof(bint))
+        self.A_order = <int*>self.mem.calloc(self.n, sizeof(int))
 
         # Set some constants
         self.UNUSED = INT_MAX
@@ -1399,6 +1415,16 @@ cdef class GabowEdgeConnectivity:
         # Trivial / empty packing
         if k <= 0:
             return []
+
+        # Empty or non-strongly-connected digraphs are not handled by the
+        # Gabow machinery: __init__ returns early without building the
+        # compact data structures, leaving ``int_to_vertex`` unset. No
+        # spanning arborescence packing of size k >= 1 exists in that case
+        # via this backend (the public API may fall back to MILP).
+        if self.int_to_vertex is None:
+            raise EmptySetError(
+                "this digraph does not contain {} edge-disjoint spanning "
+                "arborescences".format(k))
 
         # Resolve the root vertex (default: first vertex of the graph)
         cdef int root_idx = 0

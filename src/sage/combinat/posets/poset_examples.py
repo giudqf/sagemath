@@ -31,6 +31,7 @@ The infinite set of all posets can be used to find minimal examples::
     :meth:`~Posets.BooleanLattice` | Return the Boolean lattice on `2^n` elements.
     :meth:`~Posets.BubblePoset` | Return the Bubble lattice for `(m,n)`.
     :meth:`~Posets.ChainPoset` | Return a chain on `n` elements.
+    :meth:`~Posets.ChuteMoveLattice` | Return the chute move lattice on polyominoes.
     :meth:`~Posets.Crown` | Return the crown poset on `2n` elements.
     :meth:`~Posets.DexterSemilattice` | Return the Dexter semilattice.
     :meth:`~Posets.DiamondPoset` | Return the lattice of rank two on `n` elements.
@@ -104,7 +105,7 @@ from sage.misc.classcall_metaclass import ClasscallMetaclass
 import sage.categories.posets
 from sage.combinat.permutation import Permutations, Permutation, to_standard
 from sage.combinat.posets.posets import Poset, FinitePoset, FinitePosets_n
-from sage.combinat.posets import bubble_shuffle, hochschild_lattice, sashes
+from sage.combinat.posets import bubble_shuffle, hochschild_lattice, sashes, chute_move
 from sage.combinat.posets.d_complete import DCompletePoset
 from sage.combinat.posets.mobile import MobilePoset as Mobile
 from sage.combinat.posets.lattices import (LatticePoset, MeetSemilattice,
@@ -293,6 +294,8 @@ class Posets(metaclass=ClasscallMetaclass):
     HochschildLattice = staticmethod(hochschild_lattice.hochschild_lattice)
 
     Sashes = staticmethod(sashes.lattice_of_sashes)
+
+    ChuteMoveLattice = staticmethod(chute_move.ChuteMoveLattice)
 
     @staticmethod
     def ChainPoset(n, facade=None):

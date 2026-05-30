@@ -53,7 +53,9 @@ THREEJS_DIR = SAGE_LOCAL + "/share/threejs-sage"
 
 # OpenMP flags, if available.
 OPENMP_CFLAGS = "@OPENMP_CFLAGS@"
+OPENMP_CLIB = "@OPENMP_CLIB@"
 OPENMP_CXXFLAGS = "@OPENMP_CXXFLAGS@"
+OPENMP_CXXLIB = "@OPENMP_CXXLIB@"
 
 # build-time feature flags
 defer_feature_checks = @DEFER_FEATURE_CHECKS@

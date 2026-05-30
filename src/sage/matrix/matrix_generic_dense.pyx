@@ -10,6 +10,7 @@ from cpython.ref cimport *
 cimport sage.matrix.matrix_dense as matrix_dense
 from sage.matrix import matrix_dense
 from sage.matrix.args cimport MatrixArgs_init
+from sage.structure.element cimport Element
 
 cimport sage.matrix.matrix as matrix
 from sage.matrix.matrix_utils cimport check_matrix_multiplication_sizes
@@ -350,15 +351,17 @@ cdef class Matrix_generic_dense(matrix_dense.Matrix_dense):
         snc = self._ncols
 
         R = self.base_ring()
+        cdef list left_entries = self._entries
+        cdef list right_entries = right._entries
         cdef list v = [None] * (self._nrows * right._ncols)
         zero = R.zero()
         p = 0
         for i in range(nr):
+            m = i*snc
             for j in range(nc):
                 z = zero
-                m = i*snc
                 for k in range(snc):
-                    z += self._entries[m+k]._mul_(right._entries[k*nc+j])
+                    z += (<Element>left_entries[m+k])._mul_(<Element>right_entries[k*nc+j])
                 v[p] = z
                 p += 1
 

@@ -10,9 +10,14 @@ lazy_import('sage.libs.gap.libgap', 'libgap')
 
 lazy_import('sage.libs.eclib.constructor', 'CremonaModularSymbols')
 lazy_import('sage.libs.eclib.interface', ['mwrank_EllipticCurve', 'mwrank_MordellWeil'])
-lazy_import('sage.libs.eclib.mwrank', 'get_precision', 'mwrank_get_precision')
-lazy_import('sage.libs.eclib.mwrank', 'set_precision', 'mwrank_set_precision')
-lazy_import('sage.libs.eclib.mwrank', 'initprimes', 'mwrank_initprimes')
+
+from sage.features.libec import Libec
+lazy_import(
+    "sage.libs.eclib.mwrank",
+    ["get_precision",        "set_precision",        "initprimes"],
+    ["mwrank_get_precision", "mwrank_set_precision", "mwrank_initprimes"],
+    feature=Libec()
+)
 
 lazy_import('sage.libs.flint.qsieve_sage', 'qsieve')
 

@@ -26,10 +26,11 @@ from sage.categories.tensor import tensor, TensorProductsCategory
 from sage.categories.dual import DualObjectsCategory
 from sage.categories.category_with_axiom import CategoryWithAxiom_over_base_ring
 from sage.categories.fields import Fields
+from sage.categories.homset import Homset
 from sage.categories.modules import Modules
 from sage.categories.poor_man_map import PoorManMap
 from sage.categories.map import Map
-from sage.structure.element import Element, parent
+from sage.structure.element import Element, parent, Matrix
 
 
 lazy_import('sage.modules.with_basis.morphism',
@@ -39,6 +40,63 @@ lazy_import('sage.modules.with_basis.morphism',
              'DiagonalModuleMorphism',
              'TriangularModuleMorphismByLinearity',
              'TriangularModuleMorphismFromFunction'])
+
+
+class ModulesWithBasisHomset(Homset):
+    r"""
+    The homset for modules with a distinguished basis.
+    """
+    def __init__(self, X, Y, category=None):
+        r"""
+        Initialize ``self``.
+
+        EXAMPLES::
+
+            sage: X = CombinatorialFreeModule(QQ, [1, 2])
+            sage: Y = CombinatorialFreeModule(QQ, [1, 2, 3])
+            sage: H = Hom(X, Y)
+            sage: type(H)
+            <class 'sage.categories.modules_with_basis.ModulesWithBasisHomset_with_category'>
+        """
+        if category is None:
+            from sage.categories.modules import Modules
+            category = Modules(X.base_ring().category()).or_subcategory(Y.category())
+        Homset.__init__(self, X, Y, category=category)
+
+    def _element_constructor_(self, x=None, **options):
+        r"""
+        Construct a morphism in this homset.
+
+        EXAMPLES::
+
+            sage: # needs sage.modules
+            sage: X = CombinatorialFreeModule(QQ, [1, 2]); X.rename('X')
+            sage: Y = CombinatorialFreeModule(QQ, [3, 4]); Y.rename('Y')
+            sage: H = Hom(X, Y)
+            sage: m = matrix([[1, 2], [3, 5]])
+            sage: psi = H(matrix=m)
+            sage: psi.parent() is H
+            True
+            sage: psi(X.basis()[1])
+            B[3] + 3*B[4]
+            sage: H(m) == psi
+            True
+        """
+        if isinstance(x, Matrix):
+            options.setdefault("codomain", self.codomain())
+            phi = self.domain().module_morphism(matrix=x, **options)
+            phi._parent = self
+            return phi
+
+        if options.keys() & {"on_basis", "matrix", "function", "diagonal"}:
+            options.setdefault("codomain", self.codomain())
+            if x is None:
+                phi = self.domain().module_morphism(**options)
+            else:
+                phi = self.domain().module_morphism(x, **options)
+            phi._parent = self
+            return phi
+        return super()._element_constructor_(x, **options)
 
 
 class ModulesWithBasis(CategoryWithAxiom_over_base_ring):
@@ -204,6 +262,25 @@ class ModulesWithBasis(CategoryWithAxiom_over_base_ring):
     #   - On the element class, monomial_coefficients().
 
     class ParentMethods:
+        def _Hom_(self, Y, category=None):
+            r"""
+            Return the homset of module morphisms from ``self`` to ``Y``.
+
+            EXAMPLES::
+
+                sage: # needs sage.modules
+                sage: X = CombinatorialFreeModule(QQ, [1, 2])
+                sage: H = Hom(X, X)
+                sage: type(H)
+                <class 'sage.categories.modules_with_basis.ModulesWithBasisHomset_with_category'>
+            """
+            from sage.categories.modules import Modules
+
+            if category is None:
+                category = self.category()._meet_(Y.category())
+            category = Modules(self.base_ring().category()).or_subcategory(category)
+            return ModulesWithBasisHomset(self, Y, category)
+
         @cached_method
         def basis(self):
             """

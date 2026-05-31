@@ -94,10 +94,11 @@ cdef class GabowEdgeConnectivity:
         sage: D = DiGraph(dig6_string)
         sage: GabowEdgeConnectivity(D).edge_connectivity()
         5
-        sage: GabowEdgeConnectivity(D).edge_disjoint_spanning_trees()
-        Traceback (most recent call last):
-        ...
-        NotImplementedError: this method has not been implemented yet
+        sage: trees = GabowEdgeConnectivity(D).edge_disjoint_spanning_trees()
+        sage: len(trees)
+        5
+        sage: all(T.num_edges() == D.order() - 1 for T in trees)
+        True
 
     Corner cases::
 
@@ -198,6 +199,20 @@ cdef class GabowEdgeConnectivity:
     cdef bint dfs_preprocessing  # whether to use DFS-based fast initialization
     cdef bint use_rec  # whether to use the recursive DFS initialization
 
+    # State for arborescence packing (Gabow 1995, extension of the connectivity algorithm).
+    # Stored separately from ``self.F`` since the latter mixes in- and out-arborescences
+    # produced by ``compute_edge_connectivity``.
+    cdef vector[vector[int]] arborescence_F  # saved out-arborescence edge sets, one per packed tree
+
+    # Phase 2 (extraction) state -- used by find_tree to carve one spanning
+    # out-arborescence at a time out of the k-intersection.
+    cdef bint* arbor_edge      # per-edge: True if edge belongs to the arborescence currently extracted
+    cdef bint* in_A            # per-vertex: True if vertex is in the reachable set A (grown from root)
+    cdef bint* in_X            # per-vertex: True if vertex is exhausted (no usable outgoing edge left)
+    cdef bint* marked_edge     # per-edge: True if edge has been processed in the current find_tree call
+    cdef int* A_order          # ordered list of vertices added to A (root first)
+    cdef int A_size            # number of vertices currently in A
+
     def __init__(self, G, dfs_preprocessing=True, use_rec=False):
         r"""
         Initialize this object.
@@ -285,6 +300,13 @@ cdef class GabowEdgeConnectivity:
         self.tree_edges_incident.resize(self.n)
         self.T = <bint*>self.mem.calloc(self.m, sizeof(bint))
         self.visited = <bint*>self.mem.calloc(self.n, sizeof(bint))
+
+        # Phase 2 (arborescence extraction) buffers
+        self.arbor_edge = <bint*>self.mem.calloc(self.m, sizeof(bint))
+        self.marked_edge = <bint*>self.mem.calloc(self.m, sizeof(bint))
+        self.in_A = <bint*>self.mem.calloc(self.n, sizeof(bint))
+        self.in_X = <bint*>self.mem.calloc(self.n, sizeof(bint))
+        self.A_order = <int*>self.mem.calloc(self.n, sizeof(int))
 
         # Set some constants
         self.UNUSED = INT_MAX
@@ -1197,17 +1219,426 @@ cdef class GabowEdgeConnectivity:
     # Packing arborescences
     #
 
-    def edge_disjoint_spanning_trees(self):
+    cdef bint compute_arborescence_packing(self, int k, int root_idx) except -1:
         r"""
-        Iterator over the edge disjoint spanning trees.
+        Build ``k`` edge-disjoint out-arborescences rooted at ``root_idx``.
+
+        This is the packing analog of :meth:`compute_edge_connectivity`. It
+        invokes :meth:`construct_trees` in the ``reverse=False`` direction
+        only, building out-arborescences, and snapshots the edge set of each
+        successful tree into :attr:`arborescence_F`.
+
+        INPUT:
+
+        - ``k`` -- integer; number of arborescences to pack
+
+        - ``root_idx`` -- integer; internal index of the root vertex (i.e.
+          the position of the root in ``self.int_to_vertex``)
+
+        OUTPUT:
+
+        ``True`` if ``k`` edge-disjoint spanning out-arborescences rooted at
+        ``root_idx`` were successfully constructed; ``False`` otherwise.
 
         EXAMPLES::
 
             sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
             sage: D = digraphs.Complete(5)
-            sage: GabowEdgeConnectivity(D).edge_disjoint_spanning_trees()
-            Traceback (most recent call last):
-            ...
-            NotImplementedError: this method has not been implemented yet
+            sage: trees = GabowEdgeConnectivity(D).edge_disjoint_spanning_trees(k=4)
+            sage: len(trees)
+            4
         """
-        raise NotImplementedError('this method has not been implemented yet')
+        if k <= 0:
+            self.arborescence_F.clear()
+            return True
+        if k > self.max_ec:
+            return False
+
+        # Reset out-direction edge state, tree edge lists, edge labels and
+        # the DFS-tree edge marker ``self.T`` so this method is independent
+        # of any prior compute_edge_connectivity run.
+        cdef int j
+        for j in range(self.m):
+            self.edge_state_1[j] = self.UNUSED
+            self.labels[j] = self.UNUSED
+            self.T[j] = False
+        cdef int sz = <int>self.tree_edges.size()
+        for j in range(sz):
+            self.tree_edges[j].clear()
+
+        self.root_vertex = root_idx
+        self.next_f_tree = 0
+
+        # Temporarily disable DFS preprocessing for this method. The DFS-based
+        # initialization in ``increase_memory_for_new_tree`` was designed for
+        # the connectivity computation's alternating in/out direction and
+        # depends on cached state populated by ``__init__``. For correctness
+        # under arbitrary ``root_idx``, we use the plain initialization here.
+        # (Re-enabling the speedup is a future optimization.)
+        cdef bint saved_dfs = self.dfs_preprocessing
+        self.dfs_preprocessing = False
+
+        cdef int i
+        cdef bint success = True
+        for i in range(k):
+            if not self.construct_trees(False, i):
+                success = False
+                break
+            sig_check()
+
+        self.dfs_preprocessing = saved_dfs
+
+        if not success:
+            return False
+
+        # Snapshot the final state, AFTER all k trees are built. We cannot
+        # snapshot after each construct_trees(False, i) because the
+        # matroid-intersection augmentation may rearrange edges between
+        # already-built trees while building later ones; only the final
+        # state is the consistent k-intersection.
+        self.save_arborescence_packing_intersection(k)
+        return True
+
+    cdef void save_arborescence_packing_intersection(self, int k) noexcept:
+        r"""
+        Snapshot the first ``k`` trees from ``tree_edges`` into
+        ``arborescence_F``.
+
+        This is the packing analog of :meth:`save_current_k_intersection`,
+        but it preserves only the out-arborescence edges produced by
+        :meth:`compute_arborescence_packing` and leaves ``self.F``
+        untouched so the connectivity computation can use it independently.
+
+        Must be called once, after all ``k`` invocations of
+        ``construct_trees(False, i)`` have completed: matroid-intersection
+        augmentation can rearrange edges between earlier trees during the
+        construction of later ones, so only the final state of
+        ``tree_edges`` is a consistent ``k``-intersection.
+
+        INPUT:
+
+        - ``k`` -- integer; number of trees to snapshot
+
+        EXAMPLES::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: _ = GabowEdgeConnectivity(D).edge_disjoint_spanning_trees(k=1)
+        """
+        cdef int i, e_id
+        self.arborescence_F.resize(k)
+        for i in range(k):
+            self.arborescence_F[i].clear()
+            for e_id in self.tree_edges[i]:
+                self.arborescence_F[i].push_back(e_id)
+
+    cdef bint search_step(self, int e) except -1:
+        r"""
+        Attempt to free edge ``e`` (currently assigned to some tree of the
+        k-intersection) by swapping it out of its tree, so it can be
+        taken into the arborescence currently being extracted by
+        :meth:`find_tree`.
+
+        STUB: not yet implemented. Always returns ``False``, so
+        :meth:`find_tree` only succeeds when every needed edge happens
+        to be "free" -- a situation that does not arise after the
+        connectivity computation has assigned every union edge to a
+        tree. The full augmentation-based swap is the next chunk; it
+        will reuse the class's existing matroid-augmentation machinery
+        (``search_joining`` and ``augmentation_algorithm``).
+
+        INPUT:
+
+        - ``e`` -- integer; the candidate edge id
+
+        OUTPUT:
+
+        ``True`` on a successful swap, ``False`` otherwise.
+
+        EXAMPLES::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: _ = GabowEdgeConnectivity(D)
+        """
+        # TODO: implement the augmentation-based swap.
+        return False
+
+    cdef int choose_edge_step(self, int v) noexcept:
+        r"""
+        Find the next outgoing edge from ``v`` that can extend the
+        arborescence currently being grown by :meth:`find_tree`.
+
+        Scans the outgoing edges of ``v`` for one whose head is not yet
+        in the reachable set ``A`` and that has not been marked in this
+        ``find_tree`` call. If such an edge is "free" (not in any tree
+        of the k-intersection), it is added directly to the
+        arborescence (``arbor_edge[e] = True``) and ``A`` is grown. If
+        the edge belongs to a tree, it is returned as a candidate for
+        :meth:`search_step`.
+
+        INPUT:
+
+        - ``v`` -- integer; internal vertex index to extend from
+
+        OUTPUT:
+
+        ``-2`` if a free edge was added directly, ``-1`` if no usable
+        edge remains, otherwise the candidate edge id (``>= 0``).
+
+        EXAMPLES::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: _ = GabowEdgeConnectivity(D)
+        """
+        cdef int j, e, x
+
+        for j in range(<int>self.g_out[v].size()):
+            e = self.g_out[v][j]
+            x = self.head[e]
+            if self.in_A[x]:
+                continue
+            if self.marked_edge[e]:
+                continue
+            if self.edge_state_1[e] == self.UNUSED:
+                # Free edge: add directly to the arborescence.
+                self.arbor_edge[e] = True
+                self.in_A[x] = True
+                self.A_order[self.A_size] = x
+                self.A_size += 1
+                return -2
+            # Edge belongs to a tree of the intersection: candidate for swap.
+            return e
+
+        return -1
+
+    cdef int period_step(self) noexcept:
+        r"""
+        Pick the next non-exhausted vertex from ``A`` to extend in
+        :meth:`find_tree`.
+
+        Iterates the ordered list ``A_order`` and returns the first
+        vertex not marked exhausted (``in_X[v] == False``). Returns
+        ``-1`` when the arborescence is complete (``A_size == n``) or
+        when every vertex in ``A`` is exhausted.
+
+        OUTPUT:
+
+        Internal vertex index, or ``-1`` when no candidate remains.
+
+        EXAMPLES::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: _ = GabowEdgeConnectivity(D)
+        """
+        cdef int i, v
+
+        if self.A_size >= self.n:
+            return -1
+
+        for i in range(self.A_size):
+            v = self.A_order[i]
+            if not self.in_X[v]:
+                return v
+
+        return -1
+
+    cdef bint find_tree(self) except -1:
+        r"""
+        Extract one spanning out-arborescence rooted at
+        ``self.root_vertex`` from the current k-intersection, marking
+        the chosen edges in ``self.arbor_edge``.
+
+        Grows a reachable set ``A`` starting from the root. For each
+        vertex ``v`` picked from ``A`` (via :meth:`period_step`),
+        :meth:`choose_edge_step` finds an outgoing edge to a vertex not
+        yet in ``A``: free edges are added directly, edges already
+        assigned to a tree of the intersection are routed through
+        :meth:`search_step` (the swap). When a vertex has no usable
+        outgoing edge, it is marked exhausted and the next vertex from
+        ``A`` is processed.
+
+        Without :meth:`search_step` (still a stub), this method only
+        succeeds when every needed edge happens to be "free" -- not the
+        case after the connectivity computation. The method becomes
+        effective once the swap is implemented.
+
+        OUTPUT:
+
+        ``True`` if a spanning out-arborescence was successfully
+        extracted (every vertex reached); ``False`` otherwise.
+
+        EXAMPLES::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: _ = GabowEdgeConnectivity(D)
+        """
+        cdef int j, v, found, e, x
+
+        # Reset per-call state.
+        for j in range(self.n):
+            self.in_A[j] = False
+            self.in_X[j] = False
+            self.A_order[j] = 0
+        for j in range(self.m):
+            self.arbor_edge[j] = False
+            self.marked_edge[j] = False
+
+        # Seed with the root.
+        self.in_A[self.root_vertex] = True
+        self.A_order[0] = self.root_vertex
+        self.A_size = 1
+        v = self.root_vertex
+
+        # Grow the arborescence one vertex at a time.
+        while v != -1:
+            sig_check()
+            found = self.choose_edge_step(v)
+
+            if found == -2:
+                # ``choose_edge_step`` already added a free edge.
+                v = self.period_step()
+            elif found == -1:
+                # ``v`` has no usable outgoing edge in this call.
+                self.in_X[v] = True
+                v = self.period_step()
+            else:
+                # ``found`` is a candidate edge in the intersection.
+                e = found
+                if self.search_step(e):
+                    # Swap succeeded; take ``e`` and grow ``A``.
+                    self.arbor_edge[e] = True
+                    x = self.head[e]
+                    self.in_A[x] = True
+                    self.A_order[self.A_size] = x
+                    self.A_size += 1
+                    v = self.period_step()
+                else:
+                    # Swap failed; mark ``e`` and retry with the same ``v``.
+                    self.marked_edge[e] = True
+
+        return self.A_size == self.n
+
+    def edge_disjoint_spanning_trees(self, k=None, root=None):
+        r"""
+        Return a list of ``k`` edge-disjoint spanning out-arborescences
+        rooted at ``root``.
+
+        Following [Gabow1995]_ and Edmonds' branching theorem, the maximum
+        number of edge-disjoint spanning out-arborescences rooted at a
+        vertex ``r`` equals the minimum ``r``-cut of the digraph. When the
+        digraph is strongly connected, this is at least the edge
+        connectivity ``ec`` of the digraph.
+
+        INPUT:
+
+        - ``k`` -- integer or ``None`` (default: ``None``); the number of
+          edge-disjoint spanning arborescences to return. If ``None``, the
+          method returns ``self.ec`` arborescences (the value computed by
+          :meth:`edge_connectivity`).
+
+        - ``root`` -- vertex of the input digraph or ``None``
+          (default: ``None``); the common root of the returned
+          arborescences. If ``None``, defaults to the first vertex of the
+          digraph (the same convention used by the MILP backend in
+          :meth:`~sage.graphs.generic_graph.GenericGraph.edge_disjoint_spanning_trees`).
+
+        OUTPUT:
+
+        A list of :class:`~sage.graphs.digraph.DiGraph`, each on the same
+        vertex set as the input. Every returned arborescence is rooted at
+        ``root``: the root has indegree 0, every other vertex has
+        indegree 1, and every vertex is reachable from ``root``. The
+        returned arborescences are pairwise edge-disjoint.
+
+        EXAMPLES:
+
+        On a complete digraph, the algorithm returns ``n-1`` arborescences::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: trees = GabowEdgeConnectivity(D).edge_disjoint_spanning_trees(k=4)
+            sage: len(trees)
+            4
+            sage: all(T.num_edges() == 4 for T in trees)
+            True
+
+        The returned arborescences are pairwise edge-disjoint::
+
+            sage: D = digraphs.Complete(5)
+            sage: trees = GabowEdgeConnectivity(D).edge_disjoint_spanning_trees(k=4)
+            sage: all_edges = sum((T.edges(labels=False, sort=False) for T in trees), [])
+            sage: len(all_edges) == len(set(all_edges))
+            True
+
+        Trivial case::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: GabowEdgeConnectivity(D).edge_disjoint_spanning_trees(k=0)
+            []
+
+        Asking for more arborescences than the digraph can support raises
+        :class:`~sage.categories.sets_cat.EmptySetError`::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: from sage.categories.sets_cat import EmptySetError
+            sage: D = digraphs.Complete(5)
+            sage: try:
+            ....:     _ = GabowEdgeConnectivity(D).edge_disjoint_spanning_trees(k=5)
+            ....: except EmptySetError:
+            ....:     print("EmptySetError")
+            EmptySetError
+        """
+        from sage.graphs.digraph import DiGraph
+        from sage.categories.sets_cat import EmptySetError
+
+        # Default k to the edge connectivity
+        if k is None:
+            if not self.ec_checked:
+                self.compute_edge_connectivity()
+            k = self.ec
+
+        # Trivial / empty packing
+        if k <= 0:
+            return []
+
+        # Empty or non-strongly-connected digraphs are not handled by the
+        # Gabow machinery: __init__ returns early without building the
+        # compact data structures, leaving ``int_to_vertex`` unset. No
+        # spanning arborescence packing of size k >= 1 exists in that case
+        # via this backend (the public API may fall back to MILP).
+        if self.int_to_vertex is None:
+            raise EmptySetError(
+                "this digraph does not contain {} edge-disjoint spanning "
+                "arborescences".format(k))
+
+        # Resolve the root vertex (default: first vertex of the graph)
+        cdef int root_idx = 0
+        if root is not None:
+            if root not in self.int_to_vertex:
+                raise ValueError("vertex {!r} is not a vertex of the graph".format(root))
+            root_idx = self.int_to_vertex.index(root)
+
+        # Run the packing
+        if not self.compute_arborescence_packing(k, root_idx):
+            raise EmptySetError(
+                "this digraph does not contain {} edge-disjoint spanning "
+                "arborescences rooted at {!r}".format(k, self.int_to_vertex[root_idx]))
+
+        # Build DiGraphs from the saved arborescence edge sets
+        cdef int i, e_id
+        vertices = list(self.int_to_vertex)
+        result = []
+        for i in range(k):
+            edges = []
+            for e_id in self.arborescence_F[i]:
+                u = self.int_to_vertex[self.tail[e_id]]
+                v = self.int_to_vertex[self.head[e_id]]
+                edges.append((u, v))
+            result.append(DiGraph([vertices, edges], format='vertices_and_edges'))
+
+        return result

@@ -1332,6 +1332,196 @@ cdef class GabowEdgeConnectivity:
             for e_id in self.tree_edges[i]:
                 self.arborescence_F[i].push_back(e_id)
 
+    cdef bint search_step(self, int e) except -1:
+        r"""
+        Attempt to free edge ``e`` (currently assigned to some tree of the
+        k-intersection) by swapping it out of its tree, so it can be
+        taken into the arborescence currently being extracted by
+        :meth:`find_tree`.
+
+        STUB: not yet implemented. Always returns ``False``, so
+        :meth:`find_tree` only succeeds when every needed edge happens
+        to be "free" -- a situation that does not arise after the
+        connectivity computation has assigned every union edge to a
+        tree. The full augmentation-based swap is the next chunk; it
+        will reuse the class's existing matroid-augmentation machinery
+        (``search_joining`` and ``augmentation_algorithm``).
+
+        INPUT:
+
+        - ``e`` -- integer; the candidate edge id
+
+        OUTPUT:
+
+        ``True`` on a successful swap, ``False`` otherwise.
+
+        EXAMPLES::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: _ = GabowEdgeConnectivity(D)
+        """
+        # TODO: implement the augmentation-based swap.
+        return False
+
+    cdef int choose_edge_step(self, int v) noexcept:
+        r"""
+        Find the next outgoing edge from ``v`` that can extend the
+        arborescence currently being grown by :meth:`find_tree`.
+
+        Scans the outgoing edges of ``v`` for one whose head is not yet
+        in the reachable set ``A`` and that has not been marked in this
+        ``find_tree`` call. If such an edge is "free" (not in any tree
+        of the k-intersection), it is added directly to the
+        arborescence (``arbor_edge[e] = True``) and ``A`` is grown. If
+        the edge belongs to a tree, it is returned as a candidate for
+        :meth:`search_step`.
+
+        INPUT:
+
+        - ``v`` -- integer; internal vertex index to extend from
+
+        OUTPUT:
+
+        ``-2`` if a free edge was added directly, ``-1`` if no usable
+        edge remains, otherwise the candidate edge id (``>= 0``).
+
+        EXAMPLES::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: _ = GabowEdgeConnectivity(D)
+        """
+        cdef int j, e, x
+
+        for j in range(<int>self.g_out[v].size()):
+            e = self.g_out[v][j]
+            x = self.head[e]
+            if self.in_A[x]:
+                continue
+            if self.marked_edge[e]:
+                continue
+            if self.edge_state_1[e] == self.UNUSED:
+                # Free edge: add directly to the arborescence.
+                self.arbor_edge[e] = True
+                self.in_A[x] = True
+                self.A_order[self.A_size] = x
+                self.A_size += 1
+                return -2
+            # Edge belongs to a tree of the intersection: candidate for swap.
+            return e
+
+        return -1
+
+    cdef int period_step(self) noexcept:
+        r"""
+        Pick the next non-exhausted vertex from ``A`` to extend in
+        :meth:`find_tree`.
+
+        Iterates the ordered list ``A_order`` and returns the first
+        vertex not marked exhausted (``in_X[v] == False``). Returns
+        ``-1`` when the arborescence is complete (``A_size == n``) or
+        when every vertex in ``A`` is exhausted.
+
+        OUTPUT:
+
+        Internal vertex index, or ``-1`` when no candidate remains.
+
+        EXAMPLES::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: _ = GabowEdgeConnectivity(D)
+        """
+        cdef int i, v
+
+        if self.A_size >= self.n:
+            return -1
+
+        for i in range(self.A_size):
+            v = self.A_order[i]
+            if not self.in_X[v]:
+                return v
+
+        return -1
+
+    cdef bint find_tree(self) except -1:
+        r"""
+        Extract one spanning out-arborescence rooted at
+        ``self.root_vertex`` from the current k-intersection, marking
+        the chosen edges in ``self.arbor_edge``.
+
+        Grows a reachable set ``A`` starting from the root. For each
+        vertex ``v`` picked from ``A`` (via :meth:`period_step`),
+        :meth:`choose_edge_step` finds an outgoing edge to a vertex not
+        yet in ``A``: free edges are added directly, edges already
+        assigned to a tree of the intersection are routed through
+        :meth:`search_step` (the swap). When a vertex has no usable
+        outgoing edge, it is marked exhausted and the next vertex from
+        ``A`` is processed.
+
+        Without :meth:`search_step` (still a stub), this method only
+        succeeds when every needed edge happens to be "free" -- not the
+        case after the connectivity computation. The method becomes
+        effective once the swap is implemented.
+
+        OUTPUT:
+
+        ``True`` if a spanning out-arborescence was successfully
+        extracted (every vertex reached); ``False`` otherwise.
+
+        EXAMPLES::
+
+            sage: from sage.graphs.edge_connectivity import GabowEdgeConnectivity
+            sage: D = digraphs.Complete(5)
+            sage: _ = GabowEdgeConnectivity(D)
+        """
+        cdef int j, v, found, e, x
+
+        # Reset per-call state.
+        for j in range(self.n):
+            self.in_A[j] = False
+            self.in_X[j] = False
+            self.A_order[j] = 0
+        for j in range(self.m):
+            self.arbor_edge[j] = False
+            self.marked_edge[j] = False
+
+        # Seed with the root.
+        self.in_A[self.root_vertex] = True
+        self.A_order[0] = self.root_vertex
+        self.A_size = 1
+        v = self.root_vertex
+
+        # Grow the arborescence one vertex at a time.
+        while v != -1:
+            sig_check()
+            found = self.choose_edge_step(v)
+
+            if found == -2:
+                # ``choose_edge_step`` already added a free edge.
+                v = self.period_step()
+            elif found == -1:
+                # ``v`` has no usable outgoing edge in this call.
+                self.in_X[v] = True
+                v = self.period_step()
+            else:
+                # ``found`` is a candidate edge in the intersection.
+                e = found
+                if self.search_step(e):
+                    # Swap succeeded; take ``e`` and grow ``A``.
+                    self.arbor_edge[e] = True
+                    x = self.head[e]
+                    self.in_A[x] = True
+                    self.A_order[self.A_size] = x
+                    self.A_size += 1
+                    v = self.period_step()
+                else:
+                    # Swap failed; mark ``e`` and retry with the same ``v``.
+                    self.marked_edge[e] = True
+
+        return self.A_size == self.n
+
     def edge_disjoint_spanning_trees(self, k=None, root=None):
         r"""
         Return a list of ``k`` edge-disjoint spanning out-arborescences
